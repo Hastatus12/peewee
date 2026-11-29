@@ -304,10 +304,13 @@ it should not.
 - Lighter nonces are counted locally from the API key's next nonce. A refused
   transaction does not use its nonce, so the ones sent right after it are
   refused too; the venue then reads the nonce again from Lighter.
-- The Hyperliquid dead man's switch has not been triggered against the real
-  exchange yet (its action is checked byte for byte against the Python SDK).
-  It cancels every open order of the account, including ones placed by hand,
-  and Hyperliquid allows 10 triggers a day. Bybit's equivalent (Disconnect
+- The Hyperliquid dead man's switch is only accepted from accounts that have
+  traded at least $1,000,000 (a rule Hyperliquid enforces but does not
+  document; seen live). Below that the venue logs the refusal once and stops
+  asking. It has not been triggered against the real exchange yet (its
+  action is checked byte for byte against the Python SDK). It cancels every
+  open order of the account, including ones placed by hand, and Hyperliquid
+  allows 10 triggers a day. Bybit's equivalent (Disconnect
   Cancel Protection) is only offered to institutional accounts, and Lighter
   has none in this library.
 - Not supported: TWAP, trailing stops, and take-profit / stop-loss attached

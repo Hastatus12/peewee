@@ -88,6 +88,9 @@ struct HyperliquidVenue::Net {
     uint64_t next_internal_id = kInternalIdBase;
     uint64_t dms_remove_id = 0;                // Network thread: post id of the removal, if sent.
     std::promise<void>* dms_removed = nullptr; // Network thread: set when the removal is answered.
+    // Network thread: Hyperliquid refused the dead man's switch for good (it
+    // needs $1M of traded volume, seen live 2026-11-29): stop asking.
+    bool dms_unavailable = false;
     int backoff_s = 1;                    // Network thread.
     bool open = false;                    // Network thread.
     std::vector<std::string> book_coins;  // Network thread: coins to (re)subscribe.
@@ -284,6 +287,10 @@ void HyperliquidVenue::disconnect() {
         auto answered = removed.get_future();
         asio::post(*io_, [this, &removed] {
             net_->dms_timer.cancel();
+            if (net_->dms_unavailable) {  // Never set: nothing to remove.
+                removed.set_value();
+                return;
+            }
             if (!net_->open) {
                 PEEWEE_LOG("hyperliquid: not connected, the dead man's switch stays scheduled");
                 removed.set_value();
@@ -374,7 +381,15 @@ void HyperliquidVenue::on_message(std::string_view msg) {
         }
         if (auto err = hyperliquid::parse_post_response(msg)) {
             if (err->id >= kInternalIdBase) {
+                if (net_->dms_unavailable) return;  // Answers to requests already on their way.
                 PEEWEE_LOG("hyperliquid: dead man's switch refused: %s", err->text.c_str());
+                if (err->text.find("enough volume") != std::string::npos) {
+                    // Will not change while this program runs: stop renewing.
+                    net_->dms_unavailable = true;
+                    net_->dms_timer.cancel();
+                    PEEWEE_LOG("hyperliquid: dead man's switch OFF for this account; orders are still "
+                               "canceled when the program stops normally");
+                }
                 return;
             }
             const auto it = net_->sent.find(err->id);
@@ -509,7 +524,7 @@ std::string HyperliquidVenue::signed_post(uint64_t request_id, std::string_view 
 
 // Network thread: push the scheduled cancel-all further into the future.
 void HyperliquidVenue::renew_dead_man_switch() {
-    if (!signer_ || cfg_.dead_man_switch_s <= 0 || !net_->open) return;
+    if (!signer_ || cfg_.dead_man_switch_s <= 0 || !net_->open || net_->dms_unavailable) return;
     const int64_t at_ms = wall_ms() + static_cast<int64_t>(cfg_.dead_man_switch_s) * 1000;
     const auto action = hyperliquid::make_schedule_cancel_action(at_ms);
     ws_->send(signed_post(net_->next_internal_id++, action.json, action.msgpack));  // Not logged: every few seconds.

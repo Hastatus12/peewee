@@ -41,6 +41,8 @@ struct HyperliquidConfig {
     // program dies or loses the network for longer, Hyperliquid cancels the
     // orders by itself. disconnect() removes it. Note: it also cancels orders
     // placed by hand on the website, and Hyperliquid allows 10 triggers a day.
+    // Hyperliquid only accepts it from accounts with $1M of traded volume:
+    // below that the venue logs the refusal once and goes on without it.
     int dead_man_switch_s = 0;
 };
 
